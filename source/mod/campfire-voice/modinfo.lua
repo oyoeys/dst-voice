@@ -1,15 +1,18 @@
-name = "모닥불 음성 - 위치 기록"
+name = "모닥불 음성"
 description = [[
-거리별 음성 웹페이지 "모닥불 음성"에 플레이어 위치를 알려 주는 서버 모드임.
-서버 여는 사람만 켜면 됨. 친구들은 이 모드 없어도 접속됨.
+돈스타브 투게더용 거리별 음성 페이지 "모닥불 음성"에 쓰는 모드임.
+가까운 친구는 크게, 먼 친구는 작게, 화면 왼쪽에 있는 친구는 왼쪽에서 들림.
+페이지: https://oyoeys.github.io/dst-voice/
 
-플레이어 이름, 위치, 유령인지 아닌지를 내 컴퓨터의 작은 파일(campfire_voice)과 서버 로그에 적기만 함.
-게임 내용은 안 바꾸고, 인터넷으로 보내는 것도 없음.
+서버를 여는 사람이 켜면 들어오는 친구들도 이 모드가 있어야 함.
 
-Server only. Writes player positions to a small local file and the server log for the "Campfire Voice" web page.
+플레이어 이름, 위치, 유령인지, 화면을 어느 쪽으로 돌렸는지를 방장 컴퓨터의 작은 파일(campfire_voice)과 서버 로그에 적기만 함.
+게임 내용은 안 바꾸고, 게임 서버 말고 다른 곳으로 보내는 것도 없음.
+
+Needed by everyone on the server. Tells the "Campfire Voice" web page where players are and which way their camera faces.
 ]]
 author = "oyoeys"
-version = "1.1.0"
+version = "1.2.0"
 
 api_version = 10
 
@@ -18,9 +21,9 @@ dont_starve_compatible = false
 reign_of_giants_compatible = false
 shipwrecked_compatible = false
 
--- 서버에서만 돕니다. 접속하는 친구에게는 필요 없습니다.
+-- 각자 화면 방향은 그 사람 게임만 알기 때문에 모두에게 필요합니다.
 client_only_mod = false
-all_clients_require_mod = false
+all_clients_require_mod = true
 server_filter_tags = { "voice" }
 
 configuration_options =

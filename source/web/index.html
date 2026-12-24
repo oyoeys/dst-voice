@@ -24,7 +24,7 @@
       <button id="listen" class="plain" type="button">마이크 없이 듣기만 하기</button>
       <p id="doorbad" class="bad" role="alert" hidden></p>
       <p class="small"><span id="doorroom"></span> <button id="fresh" class="link" type="button" hidden>새 방 만들기</button></p>
-      <p class="small">비공식 팬 제작 페이지입니다. 목소리는 친구들 브라우저로 바로 가고, 어디에도 저장되지 않습니다. 버전 1.1.0</p>
+      <p class="small">비공식 팬 제작 페이지입니다. 목소리는 친구들 브라우저로 바로 가고, 어디에도 저장되지 않습니다. 버전 1.2.0</p>
     </section>
 
     <section id="room" hidden>
@@ -40,7 +40,7 @@
       </div>
       <div class="line" id="game">
         <span>게임 위치</span>
-        <div><p id="gametext" role="status"></p><button id="gamea" class="plain" type="button" hidden></button> <button id="gameb" class="link" type="button" hidden></button><p id="getmod" class="hint">그 사람은 <a href="campfire-voice.zip" download>위치 기록 모드</a>도 켜야 합니다.</p><p id="oldmod" class="hint" hidden>위치 기록 모드가 예전 버전이라 거리가 늦게 바뀔 수 있습니다. <a href="campfire-voice.zip" download>새 모드</a>로 바꾸고 세계를 다시 열어 주세요.</p></div>
+        <div><p id="gametext" role="status"></p><button id="gamea" class="plain" type="button" hidden></button> <button id="gameb" class="link" type="button" hidden></button><p id="getmod" class="hint">그 사람은 세계를 열 때 <a href="campfire-voice.zip" download>모닥불 음성 모드</a>도 켜야 합니다. 들어오는 친구들도 이 모드가 있어야 접속됩니다.</p><p id="oldmod" class="hint" hidden>모드가 예전 버전이라 거리가 늦게 바뀔 수 있습니다. <a href="campfire-voice.zip" download>새 모드</a>로 바꾸고 세계를 다시 열어 주세요.</p></div>
       </div>
 
       <h2>친구들</h2>
@@ -55,6 +55,7 @@
         <div class="line"><label for="ghosts">유령끼리</label><div><select id="ghosts"><option value="near">거리에 따라 들림</option><option value="all">어디서든 들림</option></select></div></div>
         <label class="tick"><input id="ghostshear" type="checkbox"> 유령도 산 사람 목소리를 듣기</label>
         <label class="tick"><input id="echo" type="checkbox"> 동굴에서는 목소리가 울리기</label>
+        <label class="tick"><input id="sides" type="checkbox"> 좌우 소리: 화면에서 친구가 있는 쪽으로 들리기 (나만 적용)</label>
         <div class="line" id="microw" hidden><label for="mic">내 마이크</label><div><select id="mic"></select></div></div>
         <div class="line"><span>연결 점검</span><div><button id="check" class="plain" type="button">점검하기</button><p id="checkout" class="hint" role="status"></p></div></div>
       </details>

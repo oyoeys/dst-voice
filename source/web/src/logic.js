@@ -3,7 +3,8 @@
 export const DEFAULTS = { min: 3, max: 35, ghosts: 'near', ghostsHear: false, echo: false };
 export const FEED_LOST = 10_000;   // 이 시간(ms) 동안 위치가 안 오면 모두 들리게 합니다
 export const LOG_LOST = 90_000;    // 로그로 받을 때는 한참 늦게 올 수 있어서 더 기다립니다
-export const HOLD = 20_000;        // 게임에서 안 보이는 사람의 마지막 위치를 이만큼 기억합니다 (동굴을 오가는 시간)
+export const HOLD = 20_000;        // 이 시간 동안 소식이 없는 세계는 닫힌 것으로 봅니다
+export const MOVING = 60_000;      // 게임에서 사라진 사람은 이 시간까지 동굴을 오가는 중으로 봅니다
 
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -28,7 +29,7 @@ export function cleanMsg(m) {
     for (const a of m.p.slice(0, 64)) {
       if (!Array.isArray(a)) continue;
       const id = word(a[0], 40), x = num(a[1], null), z = num(a[2], null);
-      if (id && x !== null && z !== null) p.push([id, x, z, a[3] === 1 ? 1 : 0]);
+      if (id && x !== null && z !== null) p.push([id, x, z, a[3] === 1 ? 1 : 0, ...(a[4] >= 0 && a[4] < 360 ? [num(a[4], 0)] : [])]);
     }
     return { v: 1, w, c: m.c === 1 ? 1 : 0, p, ...more };
   }
@@ -64,7 +65,7 @@ export class Places {
     } else {
       kept.p = m; kept.at = now;
       const here = new Set();
-      for (const [id, x, z, g] of m.p) { here.add(id); this.who.set(id, { w: m.w, c: m.c, x, z, g: g === 1, gone: 0 }); }
+      for (const [id, x, z, g, look] of m.p) { here.add(id); this.who.set(id, { w: m.w, c: m.c, x, z, g: g === 1, look, gone: 0 }); }
       for (const [id, q] of this.who) if (q.w === m.w && !here.has(id) && !q.gone) q.gone = now;
     }
     this.last.set(m.w, kept);
@@ -80,7 +81,7 @@ export class Places {
   at(id, now) {
     if (!id || !this.alive(now)) return null;
     const q = this.who.get(id);
-    return !q || (q.gone && now - q.gone > HOLD) || !this.open(q.w, now) ? null : q;
+    return q && (q.gone ? now - q.gone <= MOVING : this.open(q.w, now)) ? q : null;
   }
 
   // 지금 게임 안에 있는 사람들
@@ -96,6 +97,7 @@ export const loud = gain => gain * gain;
 // me가 other의 목소리를 듣는 크기(0~1)와 그 이유
 export function hear(me, other, cfg) {
   if (!me || !other) return { gain: 1, why: 'free' };
+  if (other.gone) return { gain: 0, why: 'moving' };
   if (me.g !== other.g && !(me.g && cfg.ghostsHear)) return { gain: 0, why: other.g ? 'ghost' : 'alive' };
   if (me.g && other.g && cfg.ghosts === 'all') return { gain: 1, why: 'ghosts' };
   if (me.w !== other.w) return { gain: 0, why: other.c && !me.c ? 'cave' : me.c && !other.c ? 'surface' : 'elsewhere' };
@@ -104,6 +106,18 @@ export function hear(me, other, cfg) {
   return { gain, d, why: gain > 0 ? 'near' : 'far' };
 }
 
-// 게임의 기본 카메라 방향(45도)에서 본 화면 위치: [오른쪽, 아래쪽]
-const S = Math.SQRT1_2;
-export const onScreen = (me, other) => { const dx = other.x - me.x, dz = other.z - me.z; return [(dz - dx) * S, (dx + dz) * S]; };
+// 화면에서 본 위치: [오른쪽, 아래쪽]. look은 게임 카메라 방향(도)이고, 모르면 기본값 45도입니다
+export function onScreen(me, other, look = 45) {
+  const dx = other.x - me.x, dz = other.z - me.z, a = look * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  return [dz * c - dx * s, dx * c + dz * s];
+}
+
+// 친구가 화면 왼쪽이면 -1, 오른쪽이면 1에 가깝게. 바로 옆에서는 0(가운데). 화면 방향을 모르면 0
+export function side(me, other) {
+  if (me?.look === undefined || !other) return 0;
+  const [right, down] = onScreen(me, other, me.look), d = Math.hypot(right, down);
+  return d <= 1 ? 0 : (right / d) * Math.min(1, (d - 1) / 7);
+}
+
+// 양쪽 귀에 곱할 값. 반대쪽 귀에도 조금은 들려야 자연스럽습니다
+export const ears = pan => [pan > 0 ? 1 - pan * .8 : 1, pan < 0 ? 1 + pan * .8 : 1];

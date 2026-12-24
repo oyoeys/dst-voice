@@ -1,9 +1,9 @@
 import { getRelaySockets, joinRoom } from 'trystero';
 import config from './config.js';
-import { cleanCfg, cleanMsg, hear, loud, onScreen, Places } from './logic.js';
+import { cleanCfg, cleanMsg, ears, hear, loud, onScreen, Places, side } from './logic.js';
 import { paint } from './fire.js';
 
-const APP = 'oyoeys.campfire-voice.1', VERSION = '1.1.0';
+const APP = 'oyoeys.campfire-voice.1', VERSION = '1.2.0';
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const testing = location.hostname === 'localhost';
@@ -16,7 +16,8 @@ const store = {
 const places = new Places();
 const peers = new Map();                                       // 연결된 친구들
 let cfg = { ...cleanCfg(store.get('cfg')), ts: +store.get('cfgts') || 0 };
-let me = { k: store.get('me') || null, name: store.get('name') || '', muted: false, mic: false };
+let me = { k: store.get('me') || null, name: store.get('name') || '', muted: false, mic: false, moving: false };
+let sides = store.get('sides') !== false, earsAt = [];
 let room = null, send = {}, ctx = null, master = null, cave = null, meter = null, mic = null, order = 0;
 let feed = { from: null, folder: false, files: -1, live: 0, was: false, mod: '', lag: 0 }, notice = '';
 
@@ -53,6 +54,8 @@ function buildAudio() {
   master.threshold.value = -6; master.knee.value = 6; master.ratio.value = 12; master.attack.value = .003; master.release.value = .15;
   meter = ctx.createAnalyser(); meter.fftSize = 2048;
   master.connect(meter); meter.connect(ctx.destination);
+  const split = ctx.createChannelSplitter(2); master.connect(split);                              // 시험용: 양쪽 귀를 따로 잽니다
+  earsAt = [0, 1].map(i => { const a = ctx.createAnalyser(); a.fftSize = 2048; split.connect(a, i); return a; });
   cave = ctx.createConvolver();                                // 동굴 울림
   const n = Math.floor(ctx.sampleRate * 1.6), b = ctx.createBuffer(2, n, ctx.sampleRate);
   for (let c = 0; c < 2; c++) {
@@ -78,15 +81,16 @@ function hearPeer(p, stream) {
   mutePeer(p);
   const el = new Audio(); el.srcObject = stream; el.muted = true; el.play().catch(() => {});       // 크롬은 이게 있어야 소리가 흐릅니다
   const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
-  const own = ctx.createGain(), far = ctx.createGain(), wet = ctx.createGain();
+  const own = ctx.createGain(), far = ctx.createGain(), wet = ctx.createGain(), left = ctx.createGain(), right = ctx.createGain(), both = ctx.createChannelMerger(2);
+  for (const g of [left, right]) { g.channelCount = 1; g.channelCountMode = 'explicit'; }
   an.fftSize = 1024; own.gain.value = p.vol; far.gain.value = 0; wet.gain.value = 0;
-  src.connect(an); src.connect(own); own.connect(far); far.connect(master); far.connect(wet); wet.connect(cave);
-  Object.assign(p, { stream, el, src, an, own, far, wet }); apply();
+  src.connect(an); src.connect(own); own.connect(far); far.connect(left); far.connect(right); left.connect(both, 0, 0); right.connect(both, 0, 1); both.connect(master); far.connect(wet); wet.connect(cave);
+  Object.assign(p, { stream, el, src, an, own, far, wet, left, right, both }); apply();
 }
 
 function mutePeer(p) {
-  for (const k of ['src', 'own', 'far', 'wet']) { try { p[k]?.disconnect(); } catch { /* 이미 끊김 */ } }
-  if (p.el) { p.el.srcObject = null; } p.src = p.an = p.own = p.far = p.wet = p.el = null;
+  for (const k of ['src', 'own', 'far', 'wet', 'left', 'right', 'both']) { try { p[k]?.disconnect(); } catch { /* 이미 끊김 */ } }
+  if (p.el) { p.el.srcObject = null; } p.src = p.an = p.own = p.far = p.wet = p.left = p.right = p.both = p.el = null;
 }
 
 // 지금 위치와 설정대로 친구마다 음량을 맞춥니다
@@ -94,14 +98,19 @@ function apply() {
   const now = performance.now(), mine = places.at(me.k, now), t = ctx ? ctx.currentTime : 0;
   for (const p of peers.values()) {
     const his = places.at(p.k, now);
-    p.pos = his; p.heard = hear(mine, his, cfg);
+    p.pos = his; p.heard = hear(mine, his, cfg); p.pan = p.heard.d === undefined ? 0 : side(mine, his);
     if (p.far) {
+      const [l, r] = ears(sides ? p.pan : 0);
+      p.left.gain.setTargetAtTime(l, t, .08); p.right.gain.setTargetAtTime(r, t, .08);
       p.far.gain.setTargetAtTime(loud(p.heard.gain), t, .1);
       p.wet.gain.setTargetAtTime(cfg.echo && mine && his && mine.c && his.c ? .5 : 0, t, .2);
     }
   }
   me.pos = mine;
+  const moving = !!mine?.gone;                                 // 동굴을 오가는 동안에는 마이크를 강제로 끕니다
+  if (moving !== me.moving) { me.moving = moving; gate(); render(); }
 }
+function gate() { mic?.getAudioTracks().forEach(t => { t.enabled = !me.muted && !me.moving; }); }
 
 // ---------------------------------------------------------------- 친구들과 연결
 const label = p => (p.k && places.names.get(p.k)) || p.name || `친구 ${p.n}`;
@@ -199,9 +208,9 @@ async function again() {
 }
 
 // ---------------------------------------------------------------- 화면
-const tiles = d => (d < 2 ? '바로 옆' : `약 ${Math.max(1, Math.round(d / 4))}칸`);                    // 타일 한 칸은 4
+const tiles = (d, pan = 0) => (d < 2 ? '바로 옆' : `약 ${Math.max(1, Math.round(d / 4))}칸${pan < -.25 ? ' 왼쪽' : pan > .25 ? ' 오른쪽' : ''}`);   // 타일 한 칸은 4
 const WHY = {
-  near: p => `들림 ${Math.max(1, Math.round(p.heard.gain * 100))}%, ${tiles(p.heard.d)}`, far: p => `멀어서 안 들림, ${tiles(p.heard.d)}`, cave: () => '동굴에 있음', surface: () => '지상에 있음',
+  near: p => `들림 ${Math.max(1, Math.round(p.heard.gain * 100))}%, ${tiles(p.heard.d, p.pan)}`, moving: () => '동굴을 오가는 중이라 안 들림', far: p => `멀어서 안 들림, ${tiles(p.heard.d)}`, cave: () => '동굴에 있음', surface: () => '지상에 있음',
   elsewhere: () => '다른 세계에 있음', ghost: () => '유령이라 안 들림', alive: () => '살아 있어서 안 들림', ghosts: () => '유령끼리 들림',
   free: p => !places.alive(performance.now()) ? (feed.was ? '위치가 끊겨서 그냥 들림' : '들림') : !me.k ? '내 캐릭터를 안 골라서 그냥 들림' : p.k ? '게임에 없어서 그냥 들림' : '캐릭터를 안 골라서 그냥 들림',
 };
@@ -260,12 +269,12 @@ function render() {
   show($('alone'), !peers.size);
 
   put($('notice'), notice); show($('notice'), !!notice);
-  put($('mute'), !me.mic ? '듣기만 하는 중' : me.muted ? '마이크 켜기' : '마이크 끄기'); $('mute').disabled = !me.mic; $('mute').classList.toggle('muted', me.muted);
+  put($('mute'), !me.mic ? '듣기만 하는 중' : me.moving && !me.muted ? '동굴 오가는 중' : me.muted ? '마이크 켜기' : '마이크 끄기'); $('mute').disabled = !me.mic; $('mute').classList.toggle('muted', me.muted || me.moving);
   document.title = peers.size ? `${peers.size + 1}명 | 모닥불 음성` : '모닥불 음성';
 }
 
 function showCfg() {
-  $('max').value = cfg.max; $('min').value = cfg.min; $('ghosts').value = cfg.ghosts; $('ghostshear').checked = cfg.ghostsHear; $('echo').checked = cfg.echo;
+  $('max').value = cfg.max; $('min').value = cfg.min; $('ghosts').value = cfg.ghosts; $('ghostshear').checked = cfg.ghostsHear; $('echo').checked = cfg.echo; $('sides').checked = sides;
   put($('maxout'), `${cfg.max} (타일 약 ${Math.round(cfg.max / 4)}칸)`); put($('minout'), `${cfg.min}`);
 }
 function changeCfg(patch) { cfg = { ...cleanCfg({ ...cfg, ...patch }), ts: Date.now() }; saveCfg(); showCfg(); tell('cfg', cfg); apply(); render(); }
@@ -280,7 +289,7 @@ async function listMics() {
 async function changeMic(id) {
   try {
     const next = await openMic(id), a = mic.getAudioTracks()[0], b = next.getAudioTracks()[0];
-    b.enabled = !me.muted; await room.replaceTrack(a, b);
+    b.enabled = !me.muted && !me.moving; await room.replaceTrack(a, b);
     if (!mic.getTracks().includes(b)) { mic.removeTrack(a); mic.addTrack(b); } a.stop();
     me.an = listenTo(new MediaStream([b])); me.peak = 0; me.since = performance.now(); store.set('mic', id); notice = '';
   } catch (e) { notice = micTrouble(e); }
@@ -304,12 +313,12 @@ async function enter(withMic) {
   setInterval(second, 1000);
 }
 
-function toggleMute() { if (!me.mic) return; me.muted = !me.muted; mic.getAudioTracks().forEach(t => { t.enabled = !me.muted; }); tell('me', hello()); render(); }
+function toggleMute() { if (!me.mic) return; me.muted = !me.muted; gate(); tell('me', hello()); render(); }
 
 function second() {
   const alive = places.alive(performance.now());
   if (!alive && feed.from) feed.from = null;
-  if (me.mic && !me.muted && !document.hidden && me.peak < .0004 && performance.now() - me.since > 12_000 && !notice) notice = '마이크에서 소리가 안 들어옵니다. 아래 방 설정에서 다른 마이크를 골라 보세요.';
+  if (me.mic && !me.muted && !me.moving && !document.hidden && me.peak < .0004 && performance.now() - me.since > 12_000 && !notice) notice = '마이크에서 소리가 안 들어옵니다. 아래 방 설정에서 다른 마이크를 골라 보세요.';
   else if (me.peak >= .0004 && notice.startsWith('마이크에서')) notice = '';
   apply(); render();
 }
@@ -368,6 +377,7 @@ $('min').addEventListener('input', e => changeCfg({ min: +e.target.value }));
 $('ghosts').addEventListener('change', e => changeCfg({ ghosts: e.target.value }));
 $('ghostshear').addEventListener('change', e => changeCfg({ ghostsHear: e.target.checked }));
 $('echo').addEventListener('change', e => changeCfg({ echo: e.target.checked }));
+$('sides').addEventListener('change', e => { sides = e.target.checked; store.set('sides', sides); apply(); });
 $('mic').addEventListener('change', e => changeMic(e.target.value));
 $('check').addEventListener('click', checkup);
 addEventListener('keydown', e => { if (room && e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) toggleMute(); });
@@ -384,24 +394,25 @@ if (canPick) disk(s => s.get('dir')).then(h => { saved = h || null; }).catch(() 
 
 function frame(t) {
   requestAnimationFrame(frame);
-  if (me.an) { me.level = me.muted ? 0 : level(me.an); me.peak = Math.max(me.peak || 0, me.level); }
+  if (me.an) { me.level = me.muted || me.moving ? 0 : level(me.an); me.peak = Math.max(me.peak || 0, me.level); }
   for (const p of peers.values()) {
     p.level = p.an && p.heard.gain > 0 && !p.muted ? level(p.an) : 0;
     if (p.level > .012) p.talk = t;
     const talking = t - p.talk < 260; if (talking !== p.talking) { p.talking = talking; $('friends').querySelector(`[data-id="${CSS.escape(p.id)}"]`)?.classList.toggle('talking', talking); }
   }
-  paint($('map'), t, { inside: !!room, me, peers: [...peers.values()], cfg, label, name: me.name || '나', onScreen });
+  paint($('map'), t, { inside: !!room, me, peers: [...peers.values()], cfg, label, name: me.name || '나', onScreen: (a, b) => onScreen(a, b, a.look) });
 }
 requestAnimationFrame(frame);
 
 // 문제가 생겼을 때 개발자 도구에서 campfire.state() 로 볼 수 있습니다
 window.campfire = {
-  state: () => ({ code, me: { k: me.k, name: me.name, muted: me.muted, mic: me.mic, level: me.level }, cfg, feed: { ...feed, alive: places.alive(performance.now()), slow: places.slow, age: places.age(performance.now()) }, notice, out: level(meter),
-    peers: [...peers.values()].map(p => ({ name: label(p), k: p.k, why: p.heard.why, gain: p.heard.gain, d: p.heard.d, now: p.far?.gain.value ?? null, wet: p.wet?.gain.value ?? null, vol: p.vol, state: stateOf(p),
+  state: () => ({ code, me: { k: me.k, name: me.name, muted: me.muted, mic: me.mic, moving: me.moving, open: !!mic?.getAudioTracks().every(t => t.enabled), look: me.pos?.look, level: me.level }, cfg, feed: { ...feed, alive: places.alive(performance.now()), slow: places.slow, age: places.age(performance.now()) }, notice, out: level(meter),
+    peers: [...peers.values()].map(p => ({ name: label(p), k: p.k, why: p.heard.why, gain: p.heard.gain, d: p.heard.d, pan: p.pan, now: p.far?.gain.value ?? null, wet: p.wet?.gain.value ?? null, vol: p.vol, state: stateOf(p),
       link: room?.getPeers()[p.id]?.connection?.connectionState })) }),
   // 시험용: 지금 스피커로 나가는 소리에 이 높이(Hz)의 음이 얼마나 들어 있는지
-  tone(hz) {
-    if (!meter) return 0; const n = meter.fftSize, b = new Float32Array(n); meter.getFloatTimeDomainData(b);
+  ears: hz => earsAt.map(a => window.campfire.tone(hz, a)),
+  tone(hz, at = meter) {
+    if (!at) return 0; const n = at.fftSize, b = new Float32Array(n); at.getFloatTimeDomainData(b);
     let re = 0, im = 0; for (let i = 0; i < n; i++) { const w = .5 - .5 * Math.cos(2 * Math.PI * i / n), a = 2 * Math.PI * hz * i / ctx.sampleRate; re += b[i] * w * Math.cos(a); im += b[i] * w * Math.sin(a); }
     return Math.hypot(re, im) * 4 / n;
   },

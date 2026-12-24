@@ -1,10 +1,11 @@
--- 모닥불 음성 - 위치 기록 (서버 전용)
+-- 모닥불 음성 (서버와 접속하는 모두에게 필요)
 --
--- 플레이어 위치를 작은 파일 하나(세이브 폴더 안의 campfire_voice)에 계속 새로 적습니다.
+-- 친구들 게임: 화면을 어느 쪽으로 돌렸는지를 서버에 알려 줍니다. 좌우 소리에 씁니다.
+-- 서버: 플레이어 위치와 화면 방향을 작은 파일 하나(세이브 폴더 안의 campfire_voice)에 계속 새로 적습니다.
 -- 웹페이지가 그 파일을 읽어서 거리별로 소리를 조절합니다. 파일에는 두 줄이 있습니다.
 --   [CAMPFIRE]{"v":1,"w":"세계 번호","r":켠 시각,"s":순서,"t":적은 시각,"m":"모드 버전","n":[["KU_abc","이름을 16진수로"],...]}
---   [CAMPFIRE]{"v":1,"w":"세계 번호","r":켠 시각,"s":순서,"t":적은 시각,"c":0,"p":[["KU_abc",12.3,-4.5,0],...]}
---       w: 세계마다 다른 번호 (숲과 동굴은 서로 다릅니다)   c: 동굴이면 1   p: 아이디, x, z, 유령이면 1
+--   [CAMPFIRE]{"v":1,"w":"세계 번호","r":켠 시각,"s":순서,"t":적은 시각,"c":0,"p":[["KU_abc",12.3,-4.5,0,45],...]}
+--       w: 세계마다 다른 번호 (숲과 동굴은 서로 다릅니다)   c: 동굴이면 1   p: 아이디, x, z, 유령이면 1, 화면 방향(도, 모르면 -1)
 --
 -- 서버 로그에도 같은 줄을 적지만, 작은 파일을 찾지 못했을 때만 쓰는 예비입니다.
 -- 게임은 로그 파일을 계속 열어 두기 때문에, 윈도우에서 다른 프로그램이 새로 적힌 줄을 늦게 볼 수 있습니다.
@@ -12,12 +13,23 @@
 
 local TAG = "[CAMPFIRE]"
 local FILE = "campfire_voice"
-local VERSION = "1.1.0"     -- modinfo.lua 의 version 과 같게 합니다
+local VERSION = "1.2.0"     -- modinfo.lua 의 version 과 같게 합니다
 local NAMES_EVERY = 5       -- 이름은 이 시간(초)마다, 그리고 사람이 바뀔 때 적습니다
 local STILL_EVERY = 1       -- 아무도 움직이지 않으면 이 시간(초)마다 한 번만 적습니다
+local LOOK_EVERY = 0.2      -- 이 시간(초)마다 내 화면 방향을 봅니다
+local LOOK_AGAIN = 5        -- 안 돌려도 이 시간(초)마다 한 번은 다시 알립니다
+local TURN = 4              -- 이만큼(도) 넘게 돌렸을 때 바로 알립니다
 
 local format, byte, gsub, concat = string.format, string.byte, string.gsub, table.concat
 local Clock = GLOBAL.os.time
+local looks = {}            -- 서버: 아이디마다 마지막으로 알려 온 화면 방향
+
+local function Look(player, heading)
+    if player ~= nil and player.userid ~= nil and type(heading) == "number" and heading >= 0 and heading < 360 then
+        looks[player.userid] = math.floor(heading)
+    end
+end
+AddModRPCHandler(FILE, "look", Look)
 
 local function Hex(s)
     return (gsub(s, ".", function(c) return format("%02x", byte(c)) end))
@@ -54,8 +66,9 @@ local function Record(world, state, now)
         if id ~= nil and id ~= "" and player:IsValid() then
             local x, _, z = player.Transform:GetWorldPosition()
             if x ~= nil then
+                local look = looks[id] or -1
                 id = Safe(id)
-                places[#places + 1] = format("[\"%s\",%.1f,%.1f,%d]", id, x, z, player:HasTag("playerghost") and 1 or 0)
+                places[#places + 1] = format("[\"%s\",%.1f,%.1f,%d,%d]", id, x, z, player:HasTag("playerghost") and 1 or 0, look)
                 names[#names + 1] = format("[\"%s\",\"%s\"]", id, Hex(tostring(player.name or "")))
                 who[#who + 1] = id
             end
@@ -80,9 +93,38 @@ local function Record(world, state, now)
     end
 end
 
+-- 내 화면을 돌리면 서버에 알립니다
+local function WatchCamera(world)
+    local sent, at = nil, 0
+    world:DoStaticPeriodicTask(LOOK_EVERY, function()
+        local player, camera = GLOBAL.ThePlayer, GLOBAL.TheCamera
+        local heading = player ~= nil and camera ~= nil and camera.GetHeading ~= nil and camera:GetHeading() or nil
+        if type(heading) ~= "number" then
+            return
+        end
+        heading = math.floor(heading % 360)
+        local now = GLOBAL.GetStaticTime()
+        if sent ~= nil and math.abs((heading - sent + 180) % 360 - 180) < TURN and now - at < LOOK_AGAIN then
+            return
+        end
+        sent, at = heading, now
+        if world.ismastersim then
+            Look(player, heading)
+        else
+            GLOBAL.SendModRPCToServer(GLOBAL.MOD_RPC[FILE].look, heading)
+        end
+    end)
+end
+
 AddSimPostInit(function()
     local world = GLOBAL.TheWorld
-    if world == nil or not world.ismastersim then
+    if world == nil then
+        return
+    end
+    if not GLOBAL.TheNet:IsDedicated() then
+        WatchCamera(world)
+    end
+    if not world.ismastersim then
         return
     end
 
