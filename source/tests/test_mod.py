@@ -39,4 +39,16 @@ while t<2: p.x=p.x+1; f.step(t); t+=.02
 n=len([g for g in parse(f.take()) if 'p' in g]); check('ten a second when chosen', 18<=n<=21, n)
 g=Server(session=None,shard='2'); g.join('KU_a','a',0,0); check('no session id: falls back to the shard', run(g,0,1)[0]['w']=='2')
 m=Server(); [m.join('KU_%08d'%i,'플레이어이름열글자'+str(i),-1234.5,1234.5) for i in range(12)]; L=[]; m.step(0); L=m.take(); check('12 players: line stays short', max(map(len,L))<1000, max(map(len,L)))
+k=Server(); a=k.join('KU_a','웬디',1,2); k.join('KU_b','윌슨',3,4); t=0; seen=[]
+while t<4:
+    a.x=a.x+.3; k.step(t); t+=.05
+    if k.saves: seen.append(k.files['campfire_voice'])
+two=parse(k.files['campfire_voice'].split('\n')); lines=parse(k.take())
+check('small file: names, then the newest positions', list(k.files)==['campfire_voice'] and len(two)==2 and len(two[0]['n'])==2 and two[1]==[g for g in lines if 'p' in g][-1], two)
+check('small file is written as often as the log', 18<=k.saves<=22 and k.saves-1==len([g for g in lines if 'p' in g]), k.saves)
+check('every line has a later number', [g['s'] for g in lines]==list(range(2,len(lines)+2)) and len({g['r'] for g in lines})==1 and all(abs(g['t']-g['r'])<=60 for g in lines), [g['s'] for g in lines][:5])
+import re; src=lambda f: open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','mod','campfire-voice',f),encoding='utf-8').read()
+z=Server(cave=True); z.step(0); empty=parse(z.files['campfire_voice'].split('\n')); check('an empty cave has its file from the start, and the log stays quiet', len(empty)==1 and empty[0]['p']==[] and empty[0]['c']==1 and z.take()==[], empty)
+check('version is the same in both files', re.search(r'\nversion = "([^"]+)"',src('modinfo.lua')).group(1)==re.search(r'VERSION = "([^"]+)"',src('modmain.lua')).group(1)==two[0]['m'])
+k.on_save=lambda *a: 1/0; a.x=a.x+1; k.step(5); check('a failed write does not stop the game', any('p' in g for g in parse(k.take())))
 print('MOD',ok,'ok',bad,'FAIL')

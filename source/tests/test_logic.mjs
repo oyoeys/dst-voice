@@ -1,4 +1,4 @@
-import { cleanCfg, cleanMsg, hear, onScreen, Places, unhex, DEFAULTS } from '../web/src/logic.js';
+import { cleanCfg, cleanMsg, hear, loud, onScreen, Places, unhex, DEFAULTS } from '../web/src/logic.js';
 let ok = 0, bad = 0; const check = (n, c, x) => { if (c) ok++; else { bad++; console.log('  FAIL', n, x ?? ''); } };
 const at = (x, z, o = {}) => ({ w: 'A', c: 0, x, z, g: false, ...o }), D = DEFAULTS;
 check('close: full', hear(at(0, 0), at(3, 0), D).gain === 1); check('middle: half', Math.abs(hear(at(0, 0), at(19, 0), D).gain - .5) < 1e-9);
@@ -24,6 +24,14 @@ p.take(P('B', 1, ['b', 7, 7, 0]), 3000); check('arrives in the cave', p.at('b', 
 p.take(P('A', 0, ['a', 1, 0, 0]), 4000); check('old world does not pull him back', p.at('b', 4100).w === 'B');
 for (let t = 4000; t < 40000; t += 1000) p.take(P('B', 1), t); check('left the game: forgotten after a while', p.at('b', 39000) === null && !p.online(39000).includes('b'));
 check('no news for ten seconds: no positions at all', p.at('a', 50001) === null && p.online(50001).length === 0);
-check('newcomer gets everything', p.snapshot().length === 3, p.snapshot().length);
+check('newcomer gets the open worlds only', p.snapshot(39000).length === 1 && p.snapshot(39000)[0].w === 'B', p.snapshot(39000).length);
+{ const q = new Places(), L = (s, x, o = {}) => cleanMsg({ v: 1, w: 'A', c: 0, r: 100, s, t: 100, p: [['a', x, 0, 0]], ...o });
+  check('newer is taken, older and repeated are not', q.take(L(5, 5), 0) && !q.take(L(4, 4), 10) && !q.take(L(5, 9), 20) && q.take(L(6, 6), 30) && q.at('a', 40).x === 6);
+  check('world opened again starts over', q.take(L(1, 1, { r: 200 }), 50) && !q.take(L(99, 99), 60) && q.at('a', 60).x === 1);
+  check('small file: ten seconds, then free', q.at('a', 9000) && !q.at('a', 10_060));
+  q.take(L(2, 2, { r: 200, slow: 1 }), 20_000); check('log: waits much longer', q.slow && q.at('a', 100_000).x === 2 && !q.at('a', 111_000) && Math.round(q.age(25_000)) === 5000);
+  q.take(cleanMsg({ v: 1, w: 'Z', c: 0, r: 300, s: 1, p: [['host', 0, 0, 0]] }), 200_000); check('someone still in a closed world is not in the game', q.at('a', 200_100) === null && !!q.at('host', 200_100)); }
+check('old mod lines still work', (() => { const q = new Places(), o = x => cleanMsg({ v: 1, w: 'A', p: [['a', x, 0, 0]] }); return q.take(o(1), 0) && q.take(o(2), 1) && q.at('a', 2).x === 2; })());
+check('sound falls faster than the number', loud(1) === 1 && loud(0) === 0 && loud(.5) === .25);
 const o = onScreen(at(0, 0), at(1, 1)); check('default camera: +x+z is down the screen', Math.abs(o[0]) < 1e-9 && o[1] > 1.4); check('default camera: -x+z is to the right', onScreen(at(0, 0), at(-1, 1))[0] > 1.4);
 console.log('LOGIC', ok, 'ok', bad, 'FAIL');

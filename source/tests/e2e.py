@@ -10,18 +10,23 @@ def check(name,cond,extra=''):
     if cond: ok+=1
     else: bad+=1; print('  FAIL',name,extra)
 shutil.rmtree(TMP,ignore_errors=True); os.makedirs(SHOTS,exist_ok=True)
-for d in ('123456789/Cluster_1/Master/save','123456789/Cluster_1/Caves','backup/server_log','cached_mod_manifests'): os.makedirs(f'{GAME}/{d}')
+for d in ('123456789/Cluster_1/Master/save','123456789/Cluster_1/Caves/save','123456789/Cluster_2/Master/save','backup/server_log','cached_mod_manifests'): os.makedirs(f'{GAME}/{d}')
 OLD='[00:00:01]: old line\n[00:00:02]: [CAMPFIRE]{"v":1,"w":"OLDWORLD","c":0,"p":[["KU_old",0.0,0.0,0]]}\n'
 for f in ('client_log.txt','master_server_log.txt','caves_server_log.txt','123456789/Cluster_1/Master/server_log.txt','backup/server_log/master_server_log_2026.txt'): open(f'{GAME}/{f}','w',encoding='utf-8').write('[00:00:00]: 시작\n'*500+OLD)
 
+def small(where):                                              # 게임이 저장하는 모양 그대로: 머리말을 붙이고, 적을 때마다 새로 쓰고 닫는다
+    def save(name,data):
+        with open(f'{GAME}/123456789/{where}/save/{name}','w',encoding='utf-8') as f: f.write('KLEI     1 '+data)
+    return save
+small('Cluster_2/Master')('campfire_voice','[CAMPFIRE]{"v":1,"w":"OLDWORLD","r":5,"s":9,"t":5,"n":[["KU_old","6f6c64"]]}\n[CAMPFIRE]{"v":1,"w":"OLDWORLD","r":5,"s":10,"t":5,"c":0,"p":[["KU_old",0.0,0.0,0]]}\n'); os.utime(GAME+'/123456789/Cluster_2/Master/save/campfire_voice',(1e9,1e9))
 class Game(threading.Thread):
-    """숲과 동굴 서버. 로그 파일을 계속 열어 두고 적는다."""
+    """숲과 동굴 서버. 로그는 4096바이트씩 모였을 때만 파일에 보이게 해서, 작은 파일이 없으면 통과할 수 없게 한다."""
     def __init__(s): super().__init__(daemon=True); s.lock=threading.Lock(); s.run_=True; s.on=False; s.todo=[]
     def start_world(s):
         def go():
-            s.forest,s.caves=Server('F0F0AAAA'),Server('CCCC1111',cave=True,shard='2'); s.t0=time.time()
-            s.files=[open(GAME+'/master_server_log.txt','w',encoding='utf-8'),open(GAME+'/caves_server_log.txt','w',encoding='utf-8')]
-            for f in s.files: f.write('[00:00:00]: Starting Up\n'); f.flush()
+            s.forest,s.caves=Server('F0F0AAAA',save=small('Cluster_1/Master')),Server('CCCC1111',cave=True,shard='2',save=small('Cluster_1/Caves')); s.t0=time.time()
+            s.files=[open(GAME+'/master_server_log.txt','w',buffering=4096,encoding='utf-8'),open(GAME+'/caves_server_log.txt','w',buffering=4096,encoding='utf-8')]
+            for f in s.files: f.write('[00:00:00]: Starting Up\n')
             s.on=True
         s.do(go)
     def stop_world(s): s.do(lambda: (setattr(s,'on',False),[f.close() for f in s.files]))
@@ -37,7 +42,6 @@ class Game(threading.Thread):
                 for w,f in zip((s.forest,s.caves),s.files):
                     w.step(time.time()-s.t0)
                     for l in w.take(): f.write('[00:01:02]: '+l+'\t\n'); f.write('[00:01:02]: 다른 모드가 찍은 줄\n')
-                    f.flush()
             time.sleep(.02)
 game=Game(); game.start()
 class H(http.server.SimpleHTTPRequestHandler):
@@ -83,7 +87,7 @@ with sync_playwright() as p:
     def add(world,name,uid,x,z): P[name]=game.do(lambda: getattr(game,world).join(uid,name,x,z))
     add('forest','웬디','KU_wendy',0,0); add('forest','윌슨','KU_wilson',3,0); add('forest','월프강','KU_wolf',100,0)
     drop('웬디'); t=wait(lambda: st('웬디')['feed']['alive'],15); check('finds the right log in the folder',t is not None,st('웬디')['feed']); print('  positions after',t and round(t,1),'s')
-    check('looks at the log files only, not the backup',st('웬디')['feed']['files']==4,st('웬디')['feed']['files']); check('old lines are not used','KU_old' not in a.inner_html('#who'))
+    check('looks at four logs and three small files, not the backup',st('웬디')['feed']['files']==7 and st('웬디')['feed']['slow'] is False,st('웬디')['feed']); check('old lines are not used','KU_old' not in a.inner_html('#who'))
     t=wait(lambda: all(st(n)['feed']['alive'] for n in pages)); check('friends get positions from him',t is not None)
     names=[o.strip() for o in w.locator('#who option').all_inner_texts()]; check('names to choose from',names==['골라 주세요','월프강','웬디','윌슨'],names); check('hint to choose','골라야' in w.inner_text('#whohint'))
     f.screenshot(path=SHOTS+'/4_choose.png')
@@ -92,11 +96,11 @@ with sync_playwright() as p:
     check('measured sound: near loud, far silent',hears('웬디','윌슨')>.8*base and hears('웬디','월프강')<.004 and hears('월프강','웬디')<.004,[hears('웬디','윌슨'),hears('웬디','월프강'),hears('월프강','웬디')])
     def move(n,x,z): game.do(lambda: (setattr(P[n],'x',x),setattr(P[n],'z',z)))
     for d,g in ((11,.75),(19,.5),(27,.25),(34,.03125),(36,0),(3,1)):
-        move('윌슨',d,0); t=wait(lambda: gain('웬디','윌슨') is not None and abs(gain('웬디','윌슨')-g)<.01); settle(); m=hears('웬디','윌슨')/base; check(f'distance {d}',t is not None and abs(m-g)<.06,(t,round(m,3)))
+        move('윌슨',d,0); t=wait(lambda: gain('웬디','윌슨') is not None and abs(gain('웬디','윌슨')-g)<.01); settle(); m=hears('웬디','윌슨')/base; check(f'distance {d}',t is not None and t<1.5 and abs(m-g*g)<.06,(t,round(m,3))); tx=peer('웬디','윌슨')['state']; print(f'  거리 {d}: {tx}, 실제 소리 {m:.0%}')
     move('월프강',-14,-8); move('윌슨',10,-9); settle(); a.wait_for_timeout(700); a.screenshot(path=SHOTS+'/5_playing.png'); a.set_viewport_size({'width':420,'height':900}); a.wait_for_timeout(400); a.screenshot(path=SHOTS+'/6_phone.png',full_page=True); a.set_viewport_size({'width':1180,'height':760})
 
     game.do(lambda: P['월프강'].tags.__setitem__('playerghost',True)); move('월프강',1,1); t=wait(lambda: peer('웬디','월프강')['why']=='ghost' and peer('월프강','웬디')['why']=='alive'); settle(); check('ghost and living do not hear each other',t is not None and hears('웬디','월프강')<.004 and hears('월프강','웬디')<.004,(t,hears('웬디','월프강')))
-    game.do(lambda: P['윌슨'].tags.__setitem__('playerghost',True)); move('윌슨',20,1); t=wait(lambda: abs((gain('윌슨','월프강') or 0)-.5)<.02); settle(); check('ghosts hear each other by distance',t is not None and .4*base<hears('윌슨','월프강')<.6*base,(t,hears('윌슨','월프강')/base)); w.wait_for_timeout(500); w.screenshot(path=SHOTS+'/7_ghosts.png')
+    game.do(lambda: P['윌슨'].tags.__setitem__('playerghost',True)); move('윌슨',20,1); t=wait(lambda: abs((gain('윌슨','월프강') or 0)-.5)<.02); settle(); check('ghosts hear each other by distance',t is not None and .17*base<hears('윌슨','월프강')<.33*base,(t,hears('윌슨','월프강')/base)); w.wait_for_timeout(500); w.screenshot(path=SHOTS+'/7_ghosts.png')
     w.click('summary'); w.select_option('#ghosts','all'); t=wait(lambda: all(st(n)['cfg']['ghosts']=='all' for n in pages)); check('a setting reaches everyone',t is not None); move('윌슨',900,900); t=wait(lambda: gain('윌슨','월프강')==1 and gain('월프강','윌슨')==1); check('ghosts anywhere',t is not None); check('living still hears no ghost',gain('웬디','윌슨')==0)
     f.click('summary'); f.check('#ghostshear'); move('월프강',19,0); t=wait(lambda: abs((gain('월프강','웬디') or 0)-.5)<.02 and gain('웬디','월프강')==0); check('option: ghost listens to the living',t is not None,(gain('월프강','웬디'),gain('웬디','월프강'))); f.uncheck('#ghostshear')
     f.evaluate("()=>{const r=document.getElementById('max'); r.value=60; r.dispatchEvent(new Event('input'))}"); t=wait(lambda: all(st(n)['cfg']['max']==60 for n in pages)); check('hearing distance reaches everyone',t is not None and '15칸' in f.inner_text('#maxout'),f.inner_text('#maxout')); f.evaluate("()=>{const r=document.getElementById('max'); r.value=35; r.dispatchEvent(new Event('input'))}")

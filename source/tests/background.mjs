@@ -38,7 +38,7 @@ try {
   const o = await tab('about:blank'); await front(o); await wait(1500); const hid = [await a.run('document.visibilityState'), await b.run('document.visibilityState')]; check('both tabs are really hidden', hid.every(v => v === 'hidden'), hid);
   const back = await lag('뒤에 가려졌을 때'); check('hidden: nothing missed', back.miss === 0, back); check('hidden: still fast', back.max < 700, back);
   await wait(+(process.argv[2] || 0) * 1000); if (process.argv[2]) { const later = await lag(`${process.argv[2]}초 뒤에도`); check('hidden for long: nothing missed', later.miss === 0 && later.max < 1200, later); }
-  gap = 3; await wait(900); const loud = await b.run('campfire.tone(440)'); gap = 19; await wait(1100); const half = await b.run('campfire.tone(440)'); gap = 40; await wait(1100); const none = await b.run('campfire.tone(440)'); check('hidden: real sound follows', loud > .1 && Math.abs(half / loud - .5) < .08 && none < .004, [loud, half, none]); console.log('  hidden sound:', [1, half / loud, none / loud].map(x => x.toFixed(2)).join(' / '));
+  gap = 3; await wait(900); const loud = await b.run('campfire.tone(440)'); gap = 19; await wait(1100); const half = await b.run('campfire.tone(440)'); gap = 40; await wait(1100); const none = await b.run('campfire.tone(440)'); check('hidden: real sound follows', loud > .1 && Math.abs(half / loud - .25) < .06 && none < .004, [loud, half, none]); console.log('  hidden sound:', [1, half / loud, none / loud].map(x => x.toFixed(2)).join(' / '));
   live = false;
 } finally { for (const k of kids) k.kill(); srv.close(); }
 console.log('BACKGROUND', ok, 'ok', bad, 'FAIL'); process.exit(0);

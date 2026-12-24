@@ -1,9 +1,9 @@
 import { getRelaySockets, joinRoom } from 'trystero';
 import config from './config.js';
-import { cleanCfg, cleanMsg, hear, onScreen, Places } from './logic.js';
+import { cleanCfg, cleanMsg, hear, loud, onScreen, Places } from './logic.js';
 import { paint } from './fire.js';
 
-const APP = 'oyoeys.campfire-voice.1';
+const APP = 'oyoeys.campfire-voice.1', VERSION = '1.1.0';
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const testing = location.hostname === 'localhost';
@@ -18,7 +18,7 @@ const peers = new Map();                                       // 연결된 친�
 let cfg = { ...cleanCfg(store.get('cfg')), ts: +store.get('cfgts') || 0 };
 let me = { k: store.get('me') || null, name: store.get('name') || '', muted: false, mic: false };
 let room = null, send = {}, ctx = null, master = null, cave = null, meter = null, mic = null, order = 0;
-let feed = { from: null, folder: false, files: -1, live: 0, was: false }, notice = '';
+let feed = { from: null, folder: false, files: -1, live: 0, was: false, mod: '', lag: 0 }, notice = '';
 
 // ---------------------------------------------------------------- 방 번호
 const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -96,7 +96,7 @@ function apply() {
     const his = places.at(p.k, now);
     p.pos = his; p.heard = hear(mine, his, cfg);
     if (p.far) {
-      p.far.gain.setTargetAtTime(p.heard.gain, t, .1);
+      p.far.gain.setTargetAtTime(loud(p.heard.gain), t, .1);
       p.wet.gain.setTargetAtTime(cfg.echo && mine && his && mine.c && his.c ? .5 : 0, t, .2);
     }
   }
@@ -122,7 +122,7 @@ function join() {
     if (mic) room.addStream(mic, { target: id }).catch(() => {});
     tell('me', hello(), id);
     if (cfg.ts) tell('cfg', cfg, id);
-    if (feed.from === 'me') { const s = places.snapshot(); if (s.length) tell('pos', s, id); }
+    if (feed.from === 'me') { const s = places.snapshot(performance.now()); if (s.length) tell('pos', s, id); }
     notice = ''; apply(); render();
   });
   room.onPeerLeave(({ peerId: id }) => {
@@ -155,10 +155,10 @@ function join() {
 }
 
 function take(msgs, from) {
-  if (!msgs.length) return;
   const now = performance.now(), fresh = !places.alive(now), before = places.names.size;
-  for (const m of msgs) places.take(m, now);
+  msgs = msgs.filter(m => places.take(m, now)); if (!msgs.length) return;                 // 이미 받은 위치는 버립니다
   if (from === 'me') tell('pos', msgs);
+  for (const m of msgs) { if (m.n) feed.mod = m.m || '1.0.0'; if (from === 'me' && m.t) feed.lag = Math.max(0, Date.now() / 1000 - m.t); }
   const changed = fresh || feed.from !== from || places.names.size !== before || msgs.some(m => m.n);
   feed.from = from; feed.was = true;
   if (me.k && places.names.get(me.k) && places.names.get(me.k) !== me.name) { me.name = places.names.get(me.k); store.set('name', me.name); tell('me', hello()); }
@@ -199,10 +199,11 @@ async function again() {
 }
 
 // ---------------------------------------------------------------- 화면
+const tiles = d => (d < 2 ? '바로 옆' : `약 ${Math.max(1, Math.round(d / 4))}칸`);                    // 타일 한 칸은 4
 const WHY = {
-  near: p => `들림 ${Math.max(1, Math.round(p.heard.gain * 100))}%`, far: () => '멀어서 안 들림', cave: () => '동굴에 있음', surface: () => '지상에 있음',
+  near: p => `들림 ${Math.max(1, Math.round(p.heard.gain * 100))}%, ${tiles(p.heard.d)}`, far: p => `멀어서 안 들림, ${tiles(p.heard.d)}`, cave: () => '동굴에 있음', surface: () => '지상에 있음',
   elsewhere: () => '다른 세계에 있음', ghost: () => '유령이라 안 들림', alive: () => '살아 있어서 안 들림', ghosts: () => '유령끼리 들림',
-  free: p => !places.alive(performance.now()) ? '들림' : !me.k ? '들림' : p.k ? '게임에 없어서 그냥 들림' : '캐릭터를 안 골라서 그냥 들림',
+  free: p => !places.alive(performance.now()) ? (feed.was ? '위치가 끊겨서 그냥 들림' : '들림') : !me.k ? '내 캐릭터를 안 골라서 그냥 들림' : p.k ? '게임에 없어서 그냥 들림' : '캐릭터를 안 골라서 그냥 들림',
 };
 const stateOf = p => (!p.far && !p.quiet ? '연결하는 중' : p.quiet ? '듣기만 하는 중' : p.muted ? '마이크 꺼짐' : WHY[p.heard.why](p));
 
@@ -231,13 +232,14 @@ function render() {
   // 게임 위치
   const many = `${here.length}명`, from = feed.from === 'me' ? '내 게임에서 받는 중' : peers.has(feed.from) ? `${label(peers.get(feed.from))} 님이 보내는 중` : '받는 중';
   let text, a = '', b = '';
-  if (alive) { text = `${from}, ${many}`; if (feed.folder) b = '연결 끊기'; }
+  const age = places.age(now);
+  if (alive) { text = `${from}, ${many}${age > 3000 && Number.isFinite(age) ? ` (${Math.round(age / 1000)}초 전 위치)` : ''}`; if (feed.folder) b = '연결 끊기'; }
   else if (feed.folder && feed.files === 0) { text = '이 폴더에는 게임 로그가 없습니다. 문서 안의 Klei, 그 안의 DoNotStarveTogether 폴더를 골라 주세요.'; a = '다른 폴더 고르기'; }
   else if (feed.folder) { text = `${feed.was ? '위치가 끊겨서 지금은 모두 들립니다. ' : ''}모드를 켠 세계가 열리면 자동으로 시작됩니다.`; b = '연결 끊기'; }
   else if (!canPick) text = '세계를 연 사람 한 명만 연결하면 됩니다. 연결할 사람은 크롬이나 엣지로 들어와야 합니다.';
   else { text = `${feed.was ? '위치가 끊겨서 지금은 모두 들립니다. ' : ''}세계를 연 사람 한 명만 연결하면 됩니다. 문서 안의 Klei, 그 안의 DoNotStarveTogether 폴더를 고르세요.`; a = saved ? '지난번 폴더 다시 연결' : '게임 폴더 고르기'; b = saved ? '다른 폴더 고르기' : ''; }
   put($('gametext'), text); put($('gamea'), a); show($('gamea'), !!a); put($('gameb'), b); show($('gameb'), !!b);
-  $('game').classList.toggle('on', alive); show($('getmod'), !alive);
+  $('game').classList.toggle('on', alive); show($('getmod'), !alive); show($('oldmod'), alive && feed.from === 'me' && feed.mod === '1.0.0');
 
   // 친구들
   const ul = $('friends'), rows = new Map([...ul.children].map(li => [li.dataset.id, li]));
@@ -334,11 +336,17 @@ async function probe() {                                       // 이 인터넷�
   } catch (e) { kinds.add(e.name); } finally { pc?.close(); }
   return [...kinds];
 }
+function report() {                                            // 거리가 어떻게 계산되고 있는지 한눈에 보이게
+  const now = performance.now(), sec = n => `${n.toFixed(1)}초`;
+  return [`페이지 ${VERSION}, 모드 ${feed.mod || '모름'}`,
+    places.alive(now) ? `위치: ${feed.from === 'me' ? '내 컴퓨터에서' : '친구에게서'} ${places.slow ? '로그로' : '작은 파일로'} 받는 중, 마지막 소식 ${sec(places.age(now) / 1000)} 전${feed.from === 'me' && feed.lag > 2 ? `, 게임보다 ${sec(feed.lag)} 늦음` : ''}` : '위치: 받는 것 없음',
+    ...[...peers.values()].map(p => `${label(p)}: ${stateOf(p)}${p.heard.d === undefined ? '' : ` (거리 ${p.heard.d.toFixed(1)}, 소리 ${Math.round(loud(p.heard.gain) * 100)}%)`}`)];
+}
 async function checkup() {
   const out = $('checkout'); put(out, '점검하는 중입니다.');
   const kinds = await probe(), all = Object.values(getRelaySockets()), open = all.filter(w => w.readyState === 1).length;
   const direct = kinds.includes('relay') || kinds.includes('srflx') ? '직접 연결할 수 있는 인터넷입니다.' : '이 인터넷에서는 친구와 직접 연결이 안 될 수 있습니다.';
-  put(out, `친구를 찾아 주는 서버 ${all.length}곳 중 ${open}곳에 연결됨. ${open ? '' : '인터넷이나 방화벽이 막고 있을 수 있습니다. '}${direct} (${kinds.join(', ') || '없음'})`);
+  put(out, `${report().join('\n')}\n친구를 찾아 주는 서버 ${all.length}곳 중 ${open}곳에 연결됨. ${open ? '' : '인터넷이나 방화벽이 막고 있을 수 있습니다. '}${direct} (${kinds.join(', ') || '없음'})`);
   if (query.has('check')) out.append(document.createElement('br'), [...wire].map(([u, w]) => `${u.replace('wss://', '')} 열림${w.open} 보냄${w.sent} 받아줌${w.ok} 받음${w.got} ${w.close && '끊김' + w.close} ${w.no}`).join(' | '));
 }
 
@@ -388,8 +396,8 @@ requestAnimationFrame(frame);
 
 // 문제가 생겼을 때 개발자 도구에서 campfire.state() 로 볼 수 있습니다
 window.campfire = {
-  state: () => ({ code, me: { k: me.k, name: me.name, muted: me.muted, mic: me.mic, level: me.level }, cfg, feed: { ...feed, alive: places.alive(performance.now()) }, notice, out: level(meter),
-    peers: [...peers.values()].map(p => ({ name: label(p), k: p.k, why: p.heard.why, gain: p.heard.gain, now: p.far?.gain.value ?? null, wet: p.wet?.gain.value ?? null, vol: p.vol, state: stateOf(p),
+  state: () => ({ code, me: { k: me.k, name: me.name, muted: me.muted, mic: me.mic, level: me.level }, cfg, feed: { ...feed, alive: places.alive(performance.now()), slow: places.slow, age: places.age(performance.now()) }, notice, out: level(meter),
+    peers: [...peers.values()].map(p => ({ name: label(p), k: p.k, why: p.heard.why, gain: p.heard.gain, d: p.heard.d, now: p.far?.gain.value ?? null, wet: p.wet?.gain.value ?? null, vol: p.vol, state: stateOf(p),
       link: room?.getPeers()[p.id]?.connection?.connectionState })) }),
   // 시험용: 지금 스피커로 나가는 소리에 이 높이(Hz)의 음이 얼마나 들어 있는지
   tone(hz) {
