@@ -1,4 +1,4 @@
-import { joinRoom } from 'trystero';
+import { getRelaySockets, joinRoom } from 'trystero';
 import config from './config.js';
 import { cleanCfg, cleanMsg, hear, onScreen, Places } from './logic.js';
 import { paint } from './fire.js';
@@ -312,6 +312,36 @@ function second() {
   apply(); render();
 }
 
+// ---------------------------------------------------------------- 연결 점검
+const wire = new Map();                                        // ?check 를 붙이면 만남 서버와 주고받은 것을 셉니다
+if (query.has('check')) {
+  const Real = window.WebSocket;
+  window.WebSocket = class extends Real {
+    constructor(...a) {
+      super(...a); const w = { open: 0, close: '', sent: 0, got: 0, ok: 0, no: '' }; wire.set(String(a[0]), w);
+      this.addEventListener('open', () => { w.open++; }); this.addEventListener('close', e => { w.close = String(e.code); });
+      this.addEventListener('message', e => { try { const m = JSON.parse(e.data); if (m[0] === 'EVENT') w.got++; else if (m[0] === 'OK') { if (m[2]) w.ok++; else w.no = String(m[3]).slice(0, 60); } else if (m[0] === 'NOTICE' || m[0] === 'CLOSED') w.no = String(m[m.length - 1]).slice(0, 60); } catch { /* 다른 형식 */ } });
+    }
+    send(d) { const w = wire.get(this.url) || wire.get(this.url.replace(/\/$/, '')); if (w && String(d).startsWith('["EVENT"')) w.sent++; super.send(d); }
+  };
+}
+async function probe() {                                       // 이 인터넷에서 친구와 직접 연결할 수 있는지
+  const kinds = new Set(); let pc;
+  try {
+    pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }, ...config.turn] }); pc.createDataChannel('x');
+    const done = new Promise(ok => { pc.onicecandidate = e => { if (!e.candidate) ok(); else if (e.candidate.type) kinds.add(e.candidate.type); }; setTimeout(ok, 5000); });
+    await pc.setLocalDescription(await pc.createOffer()); await done;
+  } catch (e) { kinds.add(e.name); } finally { pc?.close(); }
+  return [...kinds];
+}
+async function checkup() {
+  const out = $('checkout'); put(out, '점검하는 중입니다.');
+  const kinds = await probe(), all = Object.values(getRelaySockets()), open = all.filter(w => w.readyState === 1).length;
+  const direct = kinds.includes('relay') || kinds.includes('srflx') ? '직접 연결할 수 있는 인터넷입니다.' : '이 인터넷에서는 친구와 직접 연결이 안 될 수 있습니다.';
+  put(out, `친구를 찾아 주는 서버 ${all.length}곳 중 ${open}곳에 연결됨. ${open ? '' : '인터넷이나 방화벽이 막고 있을 수 있습니다. '}${direct} (${kinds.join(', ') || '없음'})`);
+  if (query.has('check')) out.append(document.createElement('br'), [...wire].map(([u, w]) => `${u.replace('wss://', '')} 열림${w.open} 보냄${w.sent} 받아줌${w.ok} 받음${w.got} ${w.close && '끊김' + w.close} ${w.no}`).join(' | '));
+}
+
 // ---------------------------------------------------------------- 시작
 $('enter').addEventListener('click', () => enter(true));
 $('listen').addEventListener('click', () => enter(false));
@@ -331,6 +361,7 @@ $('ghosts').addEventListener('change', e => changeCfg({ ghosts: e.target.value }
 $('ghostshear').addEventListener('change', e => changeCfg({ ghostsHear: e.target.checked }));
 $('echo').addEventListener('change', e => changeCfg({ echo: e.target.checked }));
 $('mic').addEventListener('change', e => changeMic(e.target.value));
+$('check').addEventListener('click', checkup);
 addEventListener('keydown', e => { if (room && e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) toggleMute(); });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', async e => {                          // 폴더를 끌어다 놓아도 됩니다
