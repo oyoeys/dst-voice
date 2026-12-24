@@ -96,6 +96,7 @@ export const loud = gain => gain * gain;
 
 // me가 other의 목소리를 듣는 크기(0~1)와 그 이유
 export function hear(me, other, cfg) {
+  if (me?.gone) return { gain: 0, why: 'away' };                // 내가 동굴을 오가는 동안에는 아무도 안 들립니다
   if (!me || !other) return { gain: 1, why: 'free' };
   if (other.gone) return { gain: 0, why: 'moving' };
   if (me.g !== other.g && !(me.g && cfg.ghostsHear)) return { gain: 0, why: other.g ? 'ghost' : 'alive' };

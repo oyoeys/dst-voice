@@ -3,7 +3,7 @@ import config from './config.js';
 import { cleanCfg, cleanMsg, ears, hear, loud, onScreen, Places, side } from './logic.js';
 import { paint } from './fire.js';
 
-const APP = 'oyoeys.campfire-voice.1', VERSION = '1.2.0';
+const APP = 'oyoeys.campfire-voice.1', VERSION = '1.2.1';
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const testing = location.hostname === 'localhost';
@@ -210,7 +210,7 @@ async function again() {
 // ---------------------------------------------------------------- 화면
 const tiles = (d, pan = 0) => (d < 2 ? '바로 옆' : `약 ${Math.max(1, Math.round(d / 4))}칸${pan < -.25 ? ' 왼쪽' : pan > .25 ? ' 오른쪽' : ''}`);   // 타일 한 칸은 4
 const WHY = {
-  near: p => `들림 ${Math.max(1, Math.round(p.heard.gain * 100))}%, ${tiles(p.heard.d, p.pan)}`, moving: () => '동굴을 오가는 중이라 안 들림', far: p => `멀어서 안 들림, ${tiles(p.heard.d)}`, cave: () => '동굴에 있음', surface: () => '지상에 있음',
+  near: p => `들림 ${Math.max(1, Math.round(p.heard.gain * 100))}%, ${tiles(p.heard.d, p.pan)}`, moving: () => '동굴을 오가는 중이라 안 들림', away: () => '내가 동굴을 오가는 중이라 안 들림', far: p => `멀어서 안 들림, ${tiles(p.heard.d)}`, cave: () => '동굴에 있음', surface: () => '지상에 있음',
   elsewhere: () => '다른 세계에 있음', ghost: () => '유령이라 안 들림', alive: () => '살아 있어서 안 들림', ghosts: () => '유령끼리 들림',
   free: p => !places.alive(performance.now()) ? (feed.was ? '위치가 끊겨서 그냥 들림' : '들림') : !me.k ? '내 캐릭터를 안 골라서 그냥 들림' : p.k ? '게임에 없어서 그냥 들림' : '캐릭터를 안 골라서 그냥 들림',
 };

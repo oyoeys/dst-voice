@@ -22,6 +22,7 @@ check('two people', p.online(1100).length === 2 && p.at('b', 1100).g === true &&
 p.take(P('A', 0, ['a', 1, 0, 0]), 2000); check('going down the cave: remembered for a while', p.at('b', 2100).x === 5 && p.at('b', 21000) === null || p.at('b', 2100).x === 5);
 p.take(P('B', 1, ['b', 7, 7, 0]), 3000); check('arrives in the cave', p.at('b', 3100).w === 'B' && p.at('b', 3100).c === 1 && !p.at('b', 3100).gone);
 p.take(P('A', 0, ['a', 1, 0, 0]), 4000); check('old world does not pull him back', p.at('b', 4100).w === 'B');
+check('on the way: he hears nobody, not even someone outside the game', [at(0, 0), { ...at(0, 0), gone: 5 }, null].every(o => { const h = hear({ ...at(0, 0), gone: 5 }, o, D); return h.gain === 0 && h.why === 'away'; }));
 check('on the way: nobody hears him', hear(at(0, 0), { ...at(0, 0), gone: 5 }, D).why === 'moving' && hear(at(0, 0), { ...at(0, 0), gone: 5 }, D).gain === 0);
 for (let t = 4000; t < 70000; t += 1000) p.take(P('B', 1), t); check('slow loading: still on the way', p.at('b', 60000).gone === 4000); check('left the game: forgotten after a minute', p.at('b', 69000) === null && !p.online(69000).includes('b'));
 check('no news for ten seconds: no positions at all', p.at('a', 80001) === null && p.online(80001).length === 0);
