@@ -1,0 +1,42 @@
+import json, sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fakegame import Server
+ok=bad=0
+def check(name, cond, extra=''):
+    global ok,bad
+    if cond: ok+=1
+    else: bad+=1; print('  FAIL',name,extra)
+def parse(lines): return [json.loads(l[len('[CAMPFIRE]'):]) for l in lines if l.startswith('[CAMPFIRE]')]
+def run(s,a,b,dt=.05):
+    t=a; out=[]
+    while t<b-1e-9: s.step(t); t+=dt
+    return parse(s.take())
+s=Server(); a=s.join('KU_aaa','웬디 "불"\\',12.34,-4.56); b=s.join('KU_bbb','Wilson|,]',0,100)
+got=run(s,0,1)
+check('first line is names','n' in got[0]); names={k:bytes.fromhex(v).decode('utf-8') for k,v in got[0]['n']}
+check('korean name and symbols survive', names=={'KU_aaa':'웬디 "불"\\','KU_bbb':'Wilson|,]'}, names)
+pos=[g for g in got if 'p' in g]
+check('positions', pos[0]['p']==[['KU_aaa',12.3,-4.6,0],['KU_bbb',0.0,100.0,0]] or pos[0]['p']==[['KU_aaa',12.3,-4.5,0],['KU_bbb',0.0,100.0,0]], pos[0])
+check('world id and not cave', pos[0]['w']=='AAAA1111' and pos[0]['c']==0)
+check('standing still: about one line a second', len(pos)==1, len(pos))
+t=1; n=0
+while t<3: a.x=a.x+.5; s.step(t); t+=.05
+mv=[g for g in parse(s.take()) if 'p' in g]; check('moving: five a second', 9<=len(mv)<=11, len(mv))
+b.tags['playerghost']=True; got=run(s,3,4); check('ghost flag', [p for g in got if 'p' in g for p in g['p'] if p[0]=='KU_bbb'][-1][3]==1)
+c=s.join('KU_ccc','월프강',1,1); got=run(s,4,4.5); check('someone joins: names again at once', any('n' in g and len(g['n'])==3 for g in got))
+s.leave(b); got=run(s,4.5,5); check('someone leaves: names again', any('n' in g and len(g['n'])==2 for g in got) and len([g for g in got if 'p' in g][-1]['p'])==2)
+got=run(s,5,16); check('names every five seconds', 2<=len([g for g in got if 'n' in g])<=3, len([g for g in got if 'n' in g]))
+s.leave(a); s.leave(c); got=run(s,16,17); check('empty world says so once', [g for g in got if 'p' in g][-1]['p']==[] and len(got)<=2, got)
+check('then stays quiet', run(s,17,30)==[])
+d=s.join('KU_ddd','x',5,5); check('and speaks again', len(run(s,30,31))>=2)
+d.valid=False; got=run(s,31,32); check('a removed player is left out', [g for g in got if 'p' in g][-1]['p']==[])
+e=Server(); e.join('','loading',1,1); check('nobody without an id', run(e,0,2)==[])
+e=Server(); e.join('KU_"]}x','bad id',1,1); check('odd id cannot break the line', run(e,0,1)[0]['n'][0][0]=='KU_x')
+cave=Server('BBBB2222',cave=True); cave.join('KU_aaa','웬디',1,2); g=[x for x in run(cave,0,1) if 'p' in x][0]; check('cave flag and its own world id', g['c']==1 and g['w']=='BBBB2222')
+check('a client does nothing', Server(master=False).tasks==0)
+f=Server(per_second=10); p=f.join('KU_a','a',0,0); t=0
+while t<2: p.x=p.x+1; f.step(t); t+=.02
+n=len([g for g in parse(f.take()) if 'p' in g]); check('ten a second when chosen', 18<=n<=21, n)
+g=Server(session=None,shard='2'); g.join('KU_a','a',0,0); check('no session id: falls back to the shard', run(g,0,1)[0]['w']=='2')
+m=Server(); [m.join('KU_%08d'%i,'플레이어이름열글자'+str(i),-1234.5,1234.5) for i in range(12)]; L=[]; m.step(0); L=m.take(); check('12 players: line stays short', max(map(len,L))<1000, max(map(len,L)))
+print('MOD',ok,'ok',bad,'FAIL')

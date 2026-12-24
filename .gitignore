@@ -1,0 +1,5 @@
+node_modules/
+source/tests/tmp/
+source/tests/tmpbg/
+source/tests/shots/
+__pycache__/
