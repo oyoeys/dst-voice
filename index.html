@@ -9,7 +9,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' wss: ws://localhost:*; img-src 'self' data:; media-src 'self' blob: mediastream:">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="fonts/fonts.css">
-<link rel="stylesheet" href="style.css?v=d7bca34a">
+<link rel="stylesheet" href="style.css?v=b3431daa">
 </head>
 <body>
 <main>
@@ -24,7 +24,7 @@
       <button id="listen" class="plain" type="button">마이크 없이 듣기만 하기</button>
       <p id="doorbad" class="bad" role="alert" hidden></p>
       <p class="small"><span id="doorroom"></span> <button id="fresh" class="link" type="button" hidden>새 방 만들기</button></p>
-      <p class="small">비공식 팬 제작 페이지입니다. 목소리는 친구들 브라우저로 바로 가고, 어디에도 저장되지 않습니다. 버전 1.2.1</p>
+      <p class="small">비공식 팬 제작 페이지입니다. 목소리는 친구들 브라우저로 바로 가고, 어디에도 저장되지 않습니다. 버전 1.2.2</p>
     </section>
 
     <section id="room" hidden>
@@ -49,12 +49,14 @@
 
       <details id="settings">
         <summary>방 설정</summary>
-        <p class="hint">거리, 유령, 동굴 설정은 방에 있는 모두에게 똑같이 적용됩니다.</p>
+        <p id="cfghint" class="hint"></p>
+        <fieldset id="shared">
         <div class="line"><label for="max">들리는 거리</label><div><input id="max" type="range" min="10" max="120" step="1"><output id="maxout" for="max"></output></div></div>
         <div class="line"><label for="min">작아지기 시작하는 거리</label><div><input id="min" type="range" min="0" max="30" step="1"><output id="minout" for="min"></output></div></div>
         <div class="line"><label for="ghosts">유령끼리</label><div><select id="ghosts"><option value="near">거리에 따라 들림</option><option value="all">어디서든 들림</option></select></div></div>
         <label class="tick"><input id="ghostshear" type="checkbox"> 유령도 산 사람 목소리를 듣기</label>
         <label class="tick"><input id="echo" type="checkbox"> 동굴에서는 목소리가 울리기</label>
+        </fieldset>
         <label class="tick"><input id="sides" type="checkbox"> 좌우 소리: 화면에서 친구가 있는 쪽으로 들리기 (나만 적용)</label>
         <div class="line" id="microw" hidden><label for="mic">내 마이크</label><div><select id="mic"></select></div></div>
         <div class="line"><span>연결 점검</span><div><button id="check" class="plain" type="button">점검하기</button><p id="checkout" class="hint" role="status"></p></div></div>
@@ -67,6 +69,6 @@
   <li><span class="name"></span><span class="state"></span><input type="range" min="0" max="200" step="5" value="100"><output>100%</output></li>
 </template>
 <noscript>이 페이지는 자바스크립트를 켜야 쓸 수 있습니다.</noscript>
-<script type="module" src="app.js?v=1aef2312"></script>
+<script type="module" src="app.js?v=37ea44a2"></script>
 </body>
 </html>

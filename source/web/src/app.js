@@ -3,7 +3,7 @@ import config from './config.js';
 import { cleanCfg, cleanMsg, ears, hear, loud, onScreen, Places, side } from './logic.js';
 import { paint } from './fire.js';
 
-const APP = 'oyoeys.campfire-voice.1', VERSION = '1.2.1';
+const APP = 'oyoeys.campfire-voice.1', VERSION = '1.2.2';
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const testing = location.hostname === 'localhost';
@@ -15,7 +15,7 @@ const store = {
 // ---------------------------------------------------------------- 상태
 const places = new Places();
 const peers = new Map();                                       // 연결된 친구들
-let cfg = { ...cleanCfg(store.get('cfg')), ts: +store.get('cfgts') || 0 };
+let cfg = cleanCfg(store.get('cfg'));
 let me = { k: store.get('me') || null, name: store.get('name') || '', muted: false, mic: false, moving: false };
 let sides = store.get('sides') !== false, earsAt = [];
 let room = null, send = {}, ctx = null, master = null, cave = null, meter = null, mic = null, order = 0;
@@ -130,8 +130,7 @@ function join() {
     peers.set(id, { id, n: ++order, k: null, name: '', muted: false, quiet: false, vol: 1, heard: { gain: 1, why: 'free' }, level: 0, talk: 0, a: 0 });
     if (mic) room.addStream(mic, { target: id }).catch(() => {});
     tell('me', hello(), id);
-    if (cfg.ts) tell('cfg', cfg, id);
-    if (feed.from === 'me') { const s = places.snapshot(performance.now()); if (s.length) tell('pos', s, id); }
+    if (host()) { const s = places.snapshot(performance.now()); if (s.length) tell('pos', s, id); sendCfg(id); }
     notice = ''; apply(); render();
   });
   room.onPeerLeave(({ peerId: id }) => {
@@ -153,10 +152,7 @@ function join() {
     const v = p.k && store.get('vol.' + p.k); if (typeof v === 'number') setVolume(p, v);
     apply(); render();
   });
-  send.cfg.onMessage(d => {
-    const ts = +d?.ts; if (!(ts > cfg.ts) || ts > Date.now() + 60_000) return;
-    cfg = { ...cleanCfg(d), ts }; saveCfg(); showCfg(); apply(); render();
-  });
+  send.cfg.onMessage((d, { peerId: id }) => { const p = peers.get(id); if (p && d && typeof d === 'object') { p.cfg = cleanCfg(d); obey(); } });
   send.pos.onMessage((d, { peerId: id }) => {
     if (!Array.isArray(d) || !peers.has(id)) return;
     take(d.slice(0, 16).map(cleanMsg).filter(Boolean), id);
@@ -169,13 +165,22 @@ function take(msgs, from) {
   if (from === 'me') tell('pos', msgs);
   for (const m of msgs) { if (m.n) feed.mod = m.m || '1.0.0'; if (from === 'me' && m.t) feed.lag = Math.max(0, Date.now() / 1000 - m.t); }
   const changed = fresh || feed.from !== from || places.names.size !== before || msgs.some(m => m.n);
-  feed.from = from; feed.was = true;
+  const took = feed.from !== from; feed.from = from; feed.was = true;
+  if (took) { if (from === 'me') sendCfg(); else obey(); }
   if (me.k && places.names.get(me.k) && places.names.get(me.k) !== me.name) { me.name = places.names.get(me.k); store.set('name', me.name); tell('me', hello()); }
   apply(); if (changed) render();
 }
 
 function setVolume(p, v) { p.vol = v; if (p.own) p.own.gain.setTargetAtTime(v, ctx.currentTime, .03); }
-function saveCfg() { store.set('cfg', cleanCfg(cfg)); store.set('cfgts', cfg.ts); }
+function saveCfg() { store.set('cfg', cfg); }
+
+// 방장은 세계를 열고 게임 폴더를 연결해서 위치를 보내는 사람입니다. 방 설정은 방장 것만 따릅니다
+const host = () => feed.from === 'me';
+const sendCfg = to => tell('cfg', { ...cfg, ts: Date.now() }, to);
+function obey() {
+  const theirs = peers.get(feed.from)?.cfg; if (!theirs || JSON.stringify(theirs) === JSON.stringify(cfg)) return;
+  cfg = theirs; saveCfg(); showCfg(); apply(); render();
+}
 
 // ---------------------------------------------------------------- 게임 폴더
 const disk = fn => new Promise((ok, no) => {
@@ -250,6 +255,10 @@ function render() {
   put($('gametext'), text); put($('gamea'), a); show($('gamea'), !!a); put($('gameb'), b); show($('gameb'), !!b);
   $('game').classList.toggle('on', alive); show($('getmod'), !alive); show($('oldmod'), alive && feed.from === 'me' && feed.mod === '1.0.0');
 
+  // 방 설정은 방장만
+  $('shared').disabled = !host();
+  put($('cfghint'), host() ? '거리, 유령, 동굴 설정은 방에 있는 모두에게 똑같이 적용됩니다.' : peers.has(feed.from) ? `거리, 유령, 동굴 설정은 방장(${label(peers.get(feed.from))})만 바꿀 수 있습니다.` : '거리, 유령, 동굴 설정은 방장만 바꿀 수 있습니다. 방장의 게임 위치가 연결되면 열립니다.');
+
   // 친구들
   const ul = $('friends'), rows = new Map([...ul.children].map(li => [li.dataset.id, li]));
   for (const p of peers.values()) {
@@ -277,7 +286,7 @@ function showCfg() {
   $('max').value = cfg.max; $('min').value = cfg.min; $('ghosts').value = cfg.ghosts; $('ghostshear').checked = cfg.ghostsHear; $('echo').checked = cfg.echo; $('sides').checked = sides;
   put($('maxout'), `${cfg.max} (타일 약 ${Math.round(cfg.max / 4)}칸)`); put($('minout'), `${cfg.min}`);
 }
-function changeCfg(patch) { cfg = { ...cleanCfg({ ...cfg, ...patch }), ts: Date.now() }; saveCfg(); showCfg(); tell('cfg', cfg); apply(); render(); }
+function changeCfg(patch) { if (!host()) return showCfg(); cfg = cleanCfg({ ...cfg, ...patch }); saveCfg(); showCfg(); sendCfg(); apply(); render(); }
 
 async function listMics() {
   try {

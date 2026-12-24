@@ -74,6 +74,9 @@ details .line { grid-template-columns: 128px minmax(0, 1fr); }
 details .line div:has(output) { display: flex; gap: 12px; align-items: center; }
 details .line input { flex: 1; min-width: 60px; }
 details .line output { flex: 0 0 116px; font-size: 14px; }
+#shared { border: 0; margin: 0; padding: 0; min-width: 0; }
+#shared:disabled { opacity: .5; }
+#shared:disabled * { cursor: not-allowed; }
 .tick { display: block; padding: 11px 0; border-top: 1px solid var(--bark); cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) { li .name::before { transition: none; } }
