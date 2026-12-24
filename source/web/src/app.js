@@ -179,7 +179,7 @@ const canPick = 'showDirectoryPicker' in window;
 
 function follow(handle) {
   worker?.terminate();
-  worker = new Worker('reader.js');
+  worker = new Worker(READER);                                 // build.mjs 가 reader.js 주소를 넣어 줍니다
   worker.onmessage = ({ data }) => {
     if (data.msgs) take(data.msgs, 'me');
     if ('files' in data) { feed.files = data.files; feed.live = data.live.length; render(); }
