@@ -3,7 +3,7 @@ import config from './config.js';
 import { cleanCfg, cleanMsg, ears, hear, loud, onScreen, Places, side } from './logic.js';
 import { paint } from './fire.js';
 
-const APP = 'oyoeys.campfire-voice.1', VERSION = '1.2.2';
+const APP = 'oyoeys.campfire-voice.1', VERSION = '1.3.0';
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const testing = location.hostname === 'localhost';
@@ -17,7 +17,7 @@ const places = new Places();
 const peers = new Map();                                       // 연결된 친구들
 let cfg = cleanCfg(store.get('cfg'));
 let me = { k: store.get('me') || null, name: store.get('name') || '', muted: false, mic: false, moving: false };
-let sides = store.get('sides') !== false, earsAt = [];
+let sides = store.get('sides') !== false, earsAt = [], pressed = null;
 let room = null, send = {}, ctx = null, master = null, cave = null, meter = null, mic = null, order = 0;
 let feed = { from: null, folder: false, files: -1, live: 0, was: false, mod: '', lag: 0 }, notice = '';
 
@@ -168,7 +168,15 @@ function take(msgs, from) {
   const took = feed.from !== from; feed.from = from; feed.was = true;
   if (took) { if (from === 'me') sendCfg(); else obey(); }
   if (me.k && places.names.get(me.k) && places.names.get(me.k) !== me.name) { me.name = places.names.get(me.k); store.set('name', me.name); tell('me', hello()); }
-  apply(); if (changed) render();
+  apply(); ingame(); if (changed) render();
+}
+
+// 게임 안에서 마이크 키(V)를 누르면 모드가 누른 횟수를 적어 줍니다. 세계가 바뀌면 처음부터 다시 셉니다
+function ingame() {
+  const q = me.k && places.who.get(me.k); if (!q || q.gone || q.run === undefined) return;
+  const from = `${me.k} ${q.w} ${q.run}`, more = pressed?.from === from ? q.keys - pressed.keys : 0;
+  pressed = { from, keys: q.keys };
+  if (more > 0 && more % 2) toggleMute();
 }
 
 function setVolume(p, v) { p.vol = v; if (p.own) p.own.gain.setTargetAtTime(v, ctx.currentTime, .03); }
@@ -278,7 +286,7 @@ function render() {
   show($('alone'), !peers.size);
 
   put($('notice'), notice); show($('notice'), !!notice);
-  put($('mute'), !me.mic ? '듣기만 하는 중' : me.moving && !me.muted ? '동굴 오가는 중' : me.muted ? '마이크 켜기' : '마이크 끄기'); $('mute').disabled = !me.mic; $('mute').classList.toggle('muted', me.muted || me.moving);
+  put($('mute'), !me.mic ? '듣기만 하는 중' : me.moving && !me.muted ? '동굴 오가는 중' : me.muted ? '마이크 켜기 (V)' : '마이크 끄기 (V)'); $('mute').disabled = !me.mic; $('mute').classList.toggle('muted', me.muted || me.moving);
   document.title = peers.size ? `${peers.size + 1}명 | 모닥불 음성` : '모닥불 음성';
 }
 
@@ -322,7 +330,15 @@ async function enter(withMic) {
   setInterval(second, 1000);
 }
 
-function toggleMute() { if (!me.mic) return; me.muted = !me.muted; gate(); tell('me', hello()); render(); }
+function toggleMute() { if (!me.mic) return; me.muted = !me.muted; gate(); chime(!me.muted); tell('me', hello()); render(); }
+
+function chime(on) {                                           // 게임 화면만 봐도 켜졌는지 꺼졌는지 귀로 알 수 있게. 나에게만 들립니다
+  for (const [i, hz] of (on ? [520, 780] : [520, 350]).entries()) {
+    const o = ctx.createOscillator(), v = ctx.createGain(), s = ctx.currentTime + i * .09;
+    o.frequency.value = hz; v.gain.setValueAtTime(0, s); v.gain.linearRampToValueAtTime(.09, s + .012); v.gain.exponentialRampToValueAtTime(.0008, s + .11);
+    o.connect(v).connect(ctx.destination); o.start(s); o.stop(s + .13);
+  }
+}
 
 function second() {
   const alive = places.alive(performance.now());
@@ -389,7 +405,7 @@ $('echo').addEventListener('change', e => changeCfg({ echo: e.target.checked }))
 $('sides').addEventListener('change', e => { sides = e.target.checked; store.set('sides', sides); apply(); });
 $('mic').addEventListener('change', e => changeMic(e.target.value));
 $('check').addEventListener('click', checkup);
-addEventListener('keydown', e => { if (room && e.key.toLowerCase() === 'm' && !e.ctrlKey && !e.metaKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) toggleMute(); });
+addEventListener('keydown', e => { if (room && e.code === 'KeyV' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && document.activeElement?.tagName !== 'SELECT') toggleMute(); });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', async e => {                          // 폴더를 끌어다 놓아도 됩니다
   e.preventDefault(); const it = e.dataTransfer?.items?.[0]; if (!room || !it?.getAsFileSystemHandle) return;

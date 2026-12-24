@@ -16,7 +16,7 @@ got=run(s,0,1)
 check('first line is names','n' in got[0]); names={k:bytes.fromhex(v).decode('utf-8') for k,v in got[0]['n']}
 check('korean name and symbols survive', names=={'KU_aaa':'웬디 "불"\\','KU_bbb':'Wilson|,]'}, names)
 pos=[g for g in got if 'p' in g]
-check('positions', pos[0]['p']==[['KU_aaa',12.3,-4.6,0,-1],['KU_bbb',0.0,100.0,0,-1]] or pos[0]['p']==[['KU_aaa',12.3,-4.5,0,-1],['KU_bbb',0.0,100.0,0,-1]], pos[0])
+check('positions', pos[0]['p']==[['KU_aaa',12.3,-4.6,0,-1,0],['KU_bbb',0.0,100.0,0,-1,0]] or pos[0]['p']==[['KU_aaa',12.3,-4.5,0,-1,0],['KU_bbb',0.0,100.0,0,-1,0]], pos[0])
 check('world id and not cave', pos[0]['w']=='AAAA1111' and pos[0]['c']==0)
 check('standing still: about one line a second', len(pos)==1, len(pos))
 t=1; n=0
@@ -37,6 +37,10 @@ k=Server(master=False,dedicated=False); p=k.join('KU_a','a',0,0); run(k,0,.5); c
 k.g.me(p); run(k,.5,2); check('then tells which way the screen faces, once', k.sent==[('campfire_voice','look',45)], k.sent)
 k.g.camera.heading=-45.5; run(k,2,3); check('turned: tells at once, as 0 to 359', k.sent[1:]==[('campfire_voice','look',314)], k.sent); k.g.camera.heading=-44; run(k,3,4); check('a tiny move is not sent', len(k.sent)==2)
 run(k,4,9); check('says it again after a while', len(k.sent)==3, k.sent); check('a friend\'s game writes nothing', k.saves==0 and k.take()==[] and k.tasks==1)
+k=Server(master=False,dedicated=False); p=k.join('KU_a','a',0,0); k.g.me(p); mics=lambda: len([q for q in k.sent if q[1]=='mic'])
+k.g.press(True); k.g.press(True); check('mic key: once per press, not while held', mics()==1, k.sent); k.g.press(False); k.g.press(True); check('and again', mics()==2); k.g.press(False)
+k.g.busy.on=True; k.g.press(True); k.g.busy.on=False; k.g.press(True); check('not while typing', mics()==2); k.g.press(False)
+k=Server(); a=k.join('KU_a','a',0,0); run(k,0,1); k.mic(a); k.mic(a); k.mic(a); check('presses are counted by the server', run(k,1,2)[-1]['p'][0][5]==3)
 k=Server(); a=k.join('KU_a','a',0,0); b=k.join('KU_b','b',9,9); k.look(a,90.7); [k.look(b,x) for x in (float('nan'),-1,360,'x',None)]; k.look(None,5); check('screen direction is written, nonsense is not', [q[4] for q in run(k,0,1)[-1]['p']]==[90,-1])
 k=Server(dedicated=False); p=k.join('KU_a','a',0,0); k.g.me(p); check('world without caves: the host\'s own screen too', run(k,0,1)[-1]['p'][0][4]==45 and k.sent==[])
 f=Server(per_second=10); p=f.join('KU_a','a',0,0); t=0

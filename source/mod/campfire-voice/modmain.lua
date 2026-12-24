@@ -1,11 +1,11 @@
 -- 모닥불 음성 (서버와 접속하는 모두에게 필요)
 --
--- 친구들 게임: 화면을 어느 쪽으로 돌렸는지를 서버에 알려 줍니다. 좌우 소리에 씁니다.
+-- 각자 게임: 화면을 어느 쪽으로 돌렸는지(좌우 소리)와 마이크 키(V)를 눌렀다는 것을 서버에 알려 줍니다.
 -- 서버: 플레이어 위치와 화면 방향을 작은 파일 하나(세이브 폴더 안의 campfire_voice)에 계속 새로 적습니다.
 -- 웹페이지가 그 파일을 읽어서 거리별로 소리를 조절합니다. 파일에는 두 줄이 있습니다.
 --   [CAMPFIRE]{"v":1,"w":"세계 번호","r":켠 시각,"s":순서,"t":적은 시각,"m":"모드 버전","n":[["KU_abc","이름을 16진수로"],...]}
---   [CAMPFIRE]{"v":1,"w":"세계 번호","r":켠 시각,"s":순서,"t":적은 시각,"c":0,"p":[["KU_abc",12.3,-4.5,0,45],...]}
---       w: 세계마다 다른 번호 (숲과 동굴은 서로 다릅니다)   c: 동굴이면 1   p: 아이디, x, z, 유령이면 1, 화면 방향(도, 모르면 -1)
+--   [CAMPFIRE]{"v":1,"w":"세계 번호","r":켠 시각,"s":순서,"t":적은 시각,"c":0,"p":[["KU_abc",12.3,-4.5,0,45,2],...]}
+--       w: 세계마다 다른 번호 (숲과 동굴은 서로 다릅니다)   c: 동굴이면 1   p: 아이디, x, z, 유령이면 1, 화면 방향(도, 모르면 -1), 마이크 키를 누른 횟수
 --
 -- 서버 로그에도 같은 줄을 적지만, 작은 파일을 찾지 못했을 때만 쓰는 예비입니다.
 -- 게임은 로그 파일을 계속 열어 두기 때문에, 윈도우에서 다른 프로그램이 새로 적힌 줄을 늦게 볼 수 있습니다.
@@ -13,7 +13,7 @@
 
 local TAG = "[CAMPFIRE]"
 local FILE = "campfire_voice"
-local VERSION = "1.2.0"     -- modinfo.lua 의 version 과 같게 합니다
+local VERSION = "1.3.0"     -- modinfo.lua 의 version 과 같게 합니다
 local NAMES_EVERY = 5       -- 이름은 이 시간(초)마다, 그리고 사람이 바뀔 때 적습니다
 local STILL_EVERY = 1       -- 아무도 움직이지 않으면 이 시간(초)마다 한 번만 적습니다
 local LOOK_EVERY = 0.2      -- 이 시간(초)마다 내 화면 방향을 봅니다
@@ -23,13 +23,35 @@ local TURN = 4              -- 이만큼(도) 넘게 돌렸을 때 바로 알립
 local format, byte, gsub, concat = string.format, string.byte, string.gsub, table.concat
 local Clock = GLOBAL.os.time
 local looks = {}            -- 서버: 아이디마다 마지막으로 알려 온 화면 방향
+local presses = {}          -- 서버: 아이디마다 마이크 키를 누른 횟수
 
 local function Look(player, heading)
     if player ~= nil and player.userid ~= nil and type(heading) == "number" and heading >= 0 and heading < 360 then
         looks[player.userid] = math.floor(heading)
     end
 end
+
+local function Mic(player)
+    if player ~= nil and player.userid ~= nil then
+        presses[player.userid] = (presses[player.userid] or 0) + 1
+    end
+end
+
 AddModRPCHandler(FILE, "look", Look)
+AddModRPCHandler(FILE, "mic", Mic)
+
+-- 서버를 겸하는 게임이면 바로 적고, 아니면 서버로 보냅니다
+local function Tell(name, value)
+    if GLOBAL.TheWorld.ismastersim then
+        if name == "look" then
+            Look(GLOBAL.ThePlayer, value)
+        else
+            Mic(GLOBAL.ThePlayer)
+        end
+    else
+        GLOBAL.SendModRPCToServer(GLOBAL.MOD_RPC[FILE][name], value)
+    end
+end
 
 local function Hex(s)
     return (gsub(s, ".", function(c) return format("%02x", byte(c)) end))
@@ -66,9 +88,9 @@ local function Record(world, state, now)
         if id ~= nil and id ~= "" and player:IsValid() then
             local x, _, z = player.Transform:GetWorldPosition()
             if x ~= nil then
-                local look = looks[id] or -1
+                local look, pressed = looks[id] or -1, presses[id] or 0
                 id = Safe(id)
-                places[#places + 1] = format("[\"%s\",%.1f,%.1f,%d,%d]", id, x, z, player:HasTag("playerghost") and 1 or 0, look)
+                places[#places + 1] = format("[\"%s\",%.1f,%.1f,%d,%d,%d]", id, x, z, player:HasTag("playerghost") and 1 or 0, look, pressed)
                 names[#names + 1] = format("[\"%s\",\"%s\"]", id, Hex(tostring(player.name or "")))
                 who[#who + 1] = id
             end
@@ -108,12 +130,25 @@ local function WatchCamera(world)
             return
         end
         sent, at = heading, now
-        if world.ismastersim then
-            Look(player, heading)
-        else
-            GLOBAL.SendModRPCToServer(GLOBAL.MOD_RPC[FILE].look, heading)
-        end
+        Tell("look", heading)
     end)
+end
+
+-- 게임 안에서 마이크 키를 누르면 페이지의 마이크가 켜지거나 꺼집니다. 채팅을 치거나 다른 창이 열려 있으면 무시합니다
+local function WatchKey()
+    local key = GLOBAL.rawget(GLOBAL, GetModConfigData("mic_key", true) or "KEY_V")
+    if key == nil then
+        return
+    end
+    local held = false
+    GLOBAL.TheInput:AddKeyDownHandler(key, function()
+        local player = GLOBAL.ThePlayer
+        if not held and player ~= nil and player.HUD ~= nil and not player.HUD:HasInputFocus() then
+            Tell("mic")
+        end
+        held = true
+    end)
+    GLOBAL.TheInput:AddKeyUpHandler(key, function() held = false end)
 end
 
 AddSimPostInit(function()
@@ -123,6 +158,7 @@ AddSimPostInit(function()
     end
     if not GLOBAL.TheNet:IsDedicated() then
         WatchCamera(world)
+        WatchKey()
     end
     if not world.ismastersim then
         return

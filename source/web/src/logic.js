@@ -29,7 +29,7 @@ export function cleanMsg(m) {
     for (const a of m.p.slice(0, 64)) {
       if (!Array.isArray(a)) continue;
       const id = word(a[0], 40), x = num(a[1], null), z = num(a[2], null);
-      if (id && x !== null && z !== null) p.push([id, x, z, a[3] === 1 ? 1 : 0, ...(a[4] >= 0 && a[4] < 360 ? [num(a[4], 0)] : [])]);
+      if (id && x !== null && z !== null) p.push([id, x, z, a[3] === 1 ? 1 : 0, a[4] >= 0 && a[4] < 360 ? num(a[4], -1) : -1, Number.isSafeInteger(a[5]) && a[5] >= 0 ? a[5] : 0]);
     }
     return { v: 1, w, c: m.c === 1 ? 1 : 0, p, ...more };
   }
@@ -65,7 +65,7 @@ export class Places {
     } else {
       kept.p = m; kept.at = now;
       const here = new Set();
-      for (const [id, x, z, g, look] of m.p) { here.add(id); this.who.set(id, { w: m.w, c: m.c, x, z, g: g === 1, look, gone: 0 }); }
+      for (const [id, x, z, g, look, keys] of m.p) { here.add(id); this.who.set(id, { w: m.w, run: m.r, c: m.c, x, z, g: g === 1, look: look < 0 ? undefined : look, keys, gone: 0 }); }
       for (const [id, q] of this.who) if (q.w === m.w && !here.has(id) && !q.gone) q.gone = now;
     }
     this.last.set(m.w, kept);

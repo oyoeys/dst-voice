@@ -38,7 +38,7 @@ check('old mod lines still work', (() => { const q = new Places(), o = x => clea
   check('right and left of the screen', near(side(me(45), R), 1) && near(side(me(45), L), -1)); check('screen turned around: the other way', near(side(me(225), R), -1)); check('quarter turn: straight up or down is the middle', near(side(me(135), R), 0));
   check('right beside me: middle', side(me(45), at(-.5, .5)) === 0 && Math.abs(side(me(45), at(-1.5, 1.5))) < .2); check('direction not known: middle', side(at(0, 0), R) === 0);
   check('both ears', ears(0).join() === '1,1' && near(ears(1)[0], .2) && ears(1)[1] === 1 && ears(-1)[0] === 1 && near(ears(-1)[1], .2));
-  check('direction comes with the position', cleanMsg({ v: 1, w: 'A', p: [['a', 1, 2, 0, 90], ['b', 1, 2, 0, -1], ['c', 1, 2, 1]] }).p.map(q => q.length).join() === '5,4,4'); }
+  check('direction and key presses come with the position', JSON.stringify(cleanMsg({ v: 1, w: 'A', p: [['a', 1, 2, 0, 90, 3], ['b', 1, 2, 0, -1, -4], ['c', 1, 2, 1], ['d', 1, 2, 0, 'x', 'y']] }).p.map(q => q.slice(4))) === '[[90,3],[-1,0],[-1,0],[-1,0]]'); }
 check('sound falls faster than the number', loud(1) === 1 && loud(0) === 0 && loud(.5) === .25);
 const o = onScreen(at(0, 0), at(1, 1)); check('default camera: +x+z is down the screen', Math.abs(o[0]) < 1e-9 && o[1] > 1.4); check('default camera: -x+z is to the right', onScreen(at(0, 0), at(-1, 1))[0] > 1.4);
 console.log('LOGIC', ok, 'ok', bad, 'FAIL');

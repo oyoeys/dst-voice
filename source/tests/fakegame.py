@@ -11,7 +11,9 @@ G.GetStaticTime = function() return now end
 G.TheNet = { IsDedicated = function() return dedicated end }
 G.MOD_RPC = {}
 G.SendModRPCToServer = function(id, ...) sent(id.namespace, id.name, ...) end
-camera = { heading = 45 }
+camera, rpc, keydown, keyup, busy = { heading = 45 }, {}, {}, {}, { on = false }
+G.KEY_V = 118
+G.TheInput = { AddKeyDownHandler = function(_, k, fn) keydown[k] = fn end, AddKeyUpHandler = function(_, k, fn) keyup[k] = fn end }
 G.TheCamera = { GetHeading = function() return camera.heading end }
 G.TheSim = { SetPersistentString = function(_, name, data, encode) save(name, data, encode) end }
 G.TheShard = { GetShardId = function() return shard end }
@@ -21,7 +23,10 @@ G.TheWorld = { ismastersim = master, meta = session and { session_identifier = s
 local env = { pairs = pairs, ipairs = ipairs, math = math, table = table, type = type, string = string, tostring = tostring,
     print = function(...) out(...) end, GLOBAL = G, GetModConfigData = function(k) return k == "per_second" and per_second or nil end,
     AddSimPostInit = function(fn) simpost = fn end,
-    AddModRPCHandler = function(ns, name, fn) G.MOD_RPC[ns] = { [name] = { namespace = ns, name = name } }; look = fn end }
+    AddModRPCHandler = function(ns, name, fn) G.MOD_RPC[ns] = G.MOD_RPC[ns] or {}; G.MOD_RPC[ns][name] = { namespace = ns, name = name }; rpc[name] = fn end }
+look = function(p, h) rpc.look(p, h) end
+mic = function(p) rpc.mic(p) end
+press = function(down) (down and keydown or keyup)[118]() end
 boot = function(src) local f = assert(loadstring(src, "modmain")); setfenv(f, env); f(); simpost() end
 join = function(id, name, x, z)
     local p = { userid = id, name = name, x = x, z = z, valid = true, tags = {} }
@@ -30,7 +35,7 @@ join = function(id, name, x, z)
     p.IsValid = function() return p.valid end
     players[#players + 1] = p; return p
 end
-me = function(p) G.ThePlayer = p end
+me = function(p) G.ThePlayer = p; p.HUD = { HasInputFocus = function() return busy.on end } end
 leave = function(p) for i = #players, 1, -1 do if players[i] == p then table.remove(players, i) end end end
 step = function(t) now = t; for _, k in ipairs(tasks) do if t >= k.at - 1e-6 then k.at = k.at + k.every; if k.at < t then k.at = t + k.every end; k.fn() end end end
 '''
@@ -44,6 +49,7 @@ class Server:
         if s.on_save: s.on_save(name,data)
     def join(s,uid,name,x,z): return s.g.join(uid,name.encode('utf-8').decode('latin-1'),x,z)
     def look(s,p,heading): s.g.look(p,heading)                  # 친구 게임이 화면 방향을 알려 왔을 때
+    def mic(s,p): s.g.mic(p)                                    # 친구가 게임에서 마이크 키를 눌렀을 때
     def leave(s,p): s.g.leave(p)
     def step(s,t): s.g.step(t)
     def take(s): out,s.lines=s.lines,[]; return out
